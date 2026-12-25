@@ -769,3 +769,36 @@ html[data-theme="light"] .message.error .message-text { color: #be123c; }
   .jarvis-composer { width: 94vw; } .jarvis-composer textarea { font-size: 16px; }
   .jarvis-composer-hint { font-size: 7px; letter-spacing: 1px; }
 }
+
+
+/* Chat library and composer controls */
+#findChat, .composer-tools select {
+  color: var(--text);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 8px;
+  font: 500 12px Inter, sans-serif;
+}
+#findChat { width: 100%; margin: 0 0 10px; padding: 11px; }
+.composer-tools select { cursor: pointer; }
+.composer-tools option { background: Canvas; color: CanvasText; }
+.chat-action {
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font-size: 16px;
+  cursor: pointer;
+  min-width: 24px;
+  padding: 6px 2px;
+  border-radius: 6px;
+}
+.chat-action:hover { background: var(--accent-soft); color: var(--text); }
+.history-row .history-item { min-width: 0; padding-inline: 4px; }
+.history-row .history-delete { opacity: .8; }
+@media (max-width: 760px) {
+  .composer-tools .input-hint { display: none; }
+  .composer-tools, .composer-actions { gap: 4px; }
+  .composer-tools select { padding: 7px 2px; font-size: 11px; }
+  .composer-toolbar { flex-wrap: wrap; gap: 5px; }
+}

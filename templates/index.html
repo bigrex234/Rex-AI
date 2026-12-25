@@ -50,7 +50,8 @@
         </div>
 
         <div class="history-section">
-            <p class="section-label">RECENT CHATS</p>
+            <p class="section-label">CHATS ON THIS BROWSER</p>
+            <input id="findChat" type="search" placeholder="Search chats and messages" aria-label="Search chats and messages">
             <div id="chatHistory" class="chat-history">
                 <p class="empty-history">Your conversations will appear here.</p>
             </div>
@@ -208,12 +209,20 @@
                     <div class="composer-toolbar">
 
                         <div class="composer-tools">
-                            <button class="tool-btn" title="Attachments coming soon" disabled>
-                                ＋
-                            </button>
-
-                            <span class="tool-divider"></span>
-
+                            <input hidden id="textFile" type="file" accept=".txt,.md,.csv,.json,.py,.js,.html,.css,.cpp,.ts">
+                            <button class="tool-btn" id="attachText" title="Insert text or code into your message" aria-label="Insert text file">＋</button>
+                            <select id="replyMode" aria-label="Reply style">
+                                <option value="general">General</option>
+                                <option value="study">Study</option>
+                                <option value="code">Code</option>
+                                <option value="brief">Brief</option>
+                                <option value="creative">Creative</option>
+                            </select>
+                            <select id="webMode" aria-label="Web search">
+                                <option value="auto">Web auto</option>
+                                <option value="on">Web on</option>
+                                <option value="off">Web off</option>
+                            </select>
                             <span class="input-hint">Ask Rex anything</span>
                         </div>
 
@@ -308,3 +317,4 @@
 
 </body>
 </html>
+

@@ -34,7 +34,7 @@ const STORAGE_KEY = "rexai.chats.v1";
 const THEME_KEY = "rexai.theme";
 const MAX_CHATS = 30;
 const MAX_HISTORY_SENT = 20;
-const MAX_INPUT_LENGTH = 4000;
+const MAX_INPUT_LENGTH = 10000;
 const REQUEST_TIMEOUT_MS = 60000;
 
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -383,7 +383,7 @@ function saveChats() {
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
     } catch (error) {
-        console.warn("Could not save chats:", error);
+        showToast("Browser storage full. Download important chats before leaving.");
     }
 }
 
@@ -746,19 +746,69 @@ function showWelcomeView() {
 // CHAT HISTORY (saved in the browser)
 // ==========================================
 
+$("findChat").addEventListener("input", renderHistory);
+$("attachText").onclick = () => $("textFile").click();
+$("textFile").onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 40000) return showToast("Choose a smaller text file.");
+    try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        if (text.includes("\0")) throw new Error();
+        const value = messageInput.value + "\n[" + file.name + "]\n" + text;
+        if (value.length > MAX_INPUT_LENGTH) return showToast("Message and file must fit in 10,000 characters.");
+        messageInput.value = value;
+        $("webMode").value = "off";
+        autoResize();
+        messageInput.focus();
+        showToast("Text inserted. Review for secrets before sending. Web search off.");
+    } catch {
+        showToast("Choose a UTF-8 text or code file.");
+    }
+};
+
+function historyAction(symbol, label, handler) {
+    const button = document.createElement("button");
+    button.className = "chat-action";
+    button.textContent = symbol;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.onclick = handler;
+    return button;
+}
+
+function downloadChat(chat) {
+    const body = chat.messages.map(m =>
+        "## " + (m.role === "user" ? "You" : "Rex AI") + "\n\n" + m.content
+    ).join("\n\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["# " + chat.title + "\n\n" + body], {type:"text/markdown"}));
+    link.download = "rex-" + chat.id + ".md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function prioritizeChats() {
+    chats.sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated - a.updated);
+}
+
 function renderHistory() {
     if (!historyEl) return;
     historyEl.replaceChildren();
 
-    if (chats.length === 0) {
+    const query = $("findChat").value.trim().toLowerCase();
+    const visible = chats.filter(c => c.title.toLowerCase().includes(query) ||
+        c.messages.some(m => m.content.toLowerCase().includes(query)));
+    if (!visible.length) {
         const empty = document.createElement("div");
         empty.className = "empty-history";
-        empty.textContent = "Your conversations will show up here.";
+        empty.textContent = query ? "No matching chats." : "Your conversations will show up here.";
         historyEl.appendChild(empty);
         return;
     }
 
-    chats.forEach((chat, i) => {
+    visible.forEach((chat, i) => {
         const row = document.createElement("div");
         row.className = "history-row" + (chat.id === activeChatId ? " active" : "");
 
@@ -776,10 +826,25 @@ function renderHistory() {
         del.setAttribute("aria-label", `Delete chat: ${chat.title}`);
         del.addEventListener("click", event => {
             event.stopPropagation();
-            deleteChat(chat.id);
+            if (confirm("Delete this chat from this browser?")) deleteChat(chat.id);
         });
 
-        row.append(item, del);
+        const pin = historyAction(chat.pinned ? "★" : "☆", chat.pinned ? "Unpin" : "Pin", () => {
+            if (!chat.pinned && chats.filter(c => c.pinned).length >= MAX_CHATS - 1)
+                return showToast("Unpin a chat first.");
+            chat.pinned = !chat.pinned;
+            prioritizeChats();
+            saveChats();
+            renderHistory();
+        });
+        const rename = historyAction("✎", "Rename", () => {
+            const title = prompt("Chat name", chat.title)?.trim();
+            if (!title) return;
+            chat.title = title.slice(0, 80);
+            saveChats();
+            renderHistory();
+        });
+        row.append(pin, item, rename, historyAction("↓", "Download Markdown", () => downloadChat(chat)), del);
         row.style.opacity = "0";
         row.style.transform = "translateX(-16px)";
         historyEl.appendChild(row);
@@ -788,7 +853,7 @@ function renderHistory() {
             row.style.transition = "opacity 0.4s ease, transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1)";
             row.style.opacity = "1";
             row.style.transform = "";
-        }, i * 40);
+        }, query ? 0 : Math.min(i, 6) * 30);
     });
 }
 
@@ -854,7 +919,10 @@ async function requestReply(message, history, signal, retried = false) {
             "Content-Type": "application/json",
             "X-CSRFToken": csrfToken
         },
-        body: JSON.stringify({ message, history })
+        body: JSON.stringify({
+            message, history, browser_chat: true,
+            mode: $("replyMode").value, search: $("webMode").value
+        })
     });
 
     let data = {};
@@ -875,7 +943,14 @@ async function requestReply(message, history, signal, retried = false) {
     if (!data.reply) {
         throw new Error("Rex Ai returned an empty response.");
     }
-    return data.reply;
+    const sources = (data.sources || []).flatMap(source => {
+        try {
+            const url = new URL(source.url);
+            if (!["https:", "http:"].includes(url.protocol)) return [];
+            return ["- [" + url.hostname + "](<" + url.href + ">)"];
+        } catch { return []; }
+    });
+    return data.reply + (sources.length ? "\n\n**Web sources**\n" + sources.join("\n") : "");
 }
 
 // ==========================================
@@ -901,7 +976,7 @@ function setLoading(state) {
 // SEND
 // ==========================================
 
-async function sendMessage(customMessage = null) {
+async function sendMessage(customMessage = null, retry = false) {
     const message = (customMessage !== null ? customMessage : messageInput.value).trim();
     if (!message || isLoading) return;
 
@@ -928,7 +1003,7 @@ async function sendMessage(customMessage = null) {
     burstFrom(sendBtn, 14);
 
     showChatView();
-    addMessage("user", message);
+    if (!retry) addMessage("user", message);
 
     if (customMessage === null) {
         messageInput.value = "";
@@ -943,12 +1018,16 @@ async function sendMessage(customMessage = null) {
     abortController = new AbortController();
     const timeout = setTimeout(() => abortController.abort("timeout"), REQUEST_TIMEOUT_MS);
 
-    const history = getMessages().slice(-MAX_HISTORY_SENT);
+    const history = (retry ? getMessages().slice(0, -2) : getMessages()).slice(-MAX_HISTORY_SENT);
 
     try {
         const reply = await requestReply(message, history, abortController.signal);
         removeTyping();
 
+        if (retry) {
+            getMessages().splice(-2);
+            messagesContainer.querySelectorAll(".message")[getMessages().length + 1]?.remove();
+        }
         addMessage("assistant", reply, { reveal: true });
 
         let chat = getActiveChat();
@@ -965,12 +1044,16 @@ async function sendMessage(customMessage = null) {
         );
         chat.updated = Date.now();
 
-        chats.sort((a, b) => b.updated - a.updated);
+        prioritizeChats();
 
         saveChats();
         renderHistory();
     } catch (error) {
         removeTyping();
+        if (!messageInput.value) {
+            messageInput.value = message;
+            autoResize();
+        }
 
         if (error.name === "AbortError") {
             const timedOut = abortController.signal.reason === "timeout";
@@ -1001,12 +1084,8 @@ function regenerate() {
     if (!lastUser || lastUser.role !== "user") return;
 
     finishTyping();
-    chat.messages.splice(-2);
-    saveChats();
-
-    [...messagesContainer.querySelectorAll(".message")].slice(-2).forEach(node => node.remove());
-
-    sendMessage(lastUser.content);
+    openChat(chat.id);
+    sendMessage(lastUser.content, true);
 }
 
 // ==========================================
@@ -1578,3 +1657,4 @@ setTimeout(() => scramble(heroName, heroText, 1100), REDUCED ? 0 : 900);
 if (FINE_POINTER) messageInput.focus({ preventScroll: true });
 
 });
+
